@@ -28,4 +28,6 @@ python liveplots.py read "deck.pptx"     # list and verify the plots inside a de
 
 - The plot must be one self-contained HTML file. Anything it loads from the web needs internet access during the talk.
 - Windows desktop PowerPoint only for the installer. Mac and PowerPoint on the web need their own sideloading.
-- The first time a computer opens a live plot it needs internet access to load the viewer. After that the viewer is cached for offline use.
+- The viewer loads from the web, so plan on internet access while presenting. It also keeps an offline copy after first use, but opening with no connection at all has not been tested.
+- Plots taller or wider than their frame are shrunk to fit, down to half size.
+- With Presenter View on a single screen, the presenter's preview of the slide is not interactive; use the plot on the audience screen (or turn Presenter View off).
