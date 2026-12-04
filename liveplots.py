@@ -146,16 +146,31 @@ def webextension_props(xml: bytes) -> tuple[str, dict[str, object]]:
 
 
 def snapshot_png(html_path: Path, width_pt: float, height_pt: float) -> bytes:
-    """Render the plot headlessly so the fallback image looks like the plot."""
+    """Render the plot headlessly so the fallback image looks like the plot.
+
+    Headless Edge lays the page out in a viewport smaller than --window-size (about
+    26 x 93 px on Windows), so measure that gap, enlarge the window by it and crop.
+    """
+    import io
+    from PIL import Image
     edge = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
     width, height = int(width_pt * 4 / 3), int(height_pt * 4 / 3)
     with tempfile.TemporaryDirectory() as tmp:
+        base = [str(edge), "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={tmp}/profile"]
+        probe = Path(tmp) / "probe.html"
+        probe.write_text('<script>document.write("VIEW "+innerWidth+"x"+innerHeight)</script>', encoding="utf-8")
+        dom = subprocess.run(base + [f"--window-size={width},{height}", "--dump-dom", probe.as_uri()],
+                             capture_output=True, text=True, timeout=60).stdout
+        found = re.search(r"VIEW (\d+)x(\d+)", dom)
+        extra_w, extra_h = (width - int(found[1]), height - int(found[2])) if found else (0, 0)
         shot = Path(tmp) / "shot.png"
-        subprocess.run([str(edge), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                        f"--user-data-dir={tmp}/profile", f"--window-size={width},{height}",
-                        "--virtual-time-budget=8000", f"--screenshot={shot}", html_path.resolve().as_uri()],
+        subprocess.run(base + [f"--window-size={width + extra_w},{height + extra_h}", "--virtual-time-budget=8000",
+                               f"--screenshot={shot}", html_path.resolve().as_uri()],
                        check=True, capture_output=True, timeout=120)
-        return shot.read_bytes()
+        image = Image.open(shot)
+        out = io.BytesIO()
+        image.crop((0, 0, width, height)).save(out, format="PNG")
+        return out.getvalue()
 
 
 # ---------- embed ----------
