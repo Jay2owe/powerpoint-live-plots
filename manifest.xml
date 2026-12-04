@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="ContentApp">
+  <Id>12f3af85-e953-495d-8d32-a4850afd8b2c</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Brancaccio Lab</ProviderName>
+  <DefaultLocale>en-GB</DefaultLocale>
+  <DisplayName DefaultValue="Live plot" />
+  <Description DefaultValue="Shows an interactive HTML plot saved inside the presentation." />
+  <IconUrl DefaultValue="https://jay2owe.github.io/powerpoint-live-plots/viewer/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://jay2owe.github.io/powerpoint-live-plots/viewer/icon-80.png" />
+  <SupportUrl DefaultValue="https://jay2owe.github.io/powerpoint-live-plots/viewer/" />
+  <Hosts>
+    <Host Name="Presentation" />
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://jay2owe.github.io/powerpoint-live-plots/viewer/index.html" />
+    <RequestedWidth>800</RequestedWidth>
+    <RequestedHeight>450</RequestedHeight>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <AllowSnapshot>true</AllowSnapshot>
+</OfficeApp>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live plot</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff;
+    font: 13px "Segoe UI", system-ui, sans-serif; color: #222; }
+  #plot { border: 0; width: 100%; height: 100%; display: none; }
+  #bar { position: fixed; top: 6px; right: 6px; display: none; gap: 6px; align-items: center; z-index: 2;
+    background: rgba(255,255,255,.94); border: 1px solid #ccc; border-radius: 6px; padding: 4px 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  body.edit.has-plot:hover #bar { display: flex; }
+  #bar span { color: #555; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; border: 1px solid #bbb; background: #f6f6f6; border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+  button:hover { background: #eaeaea; }
+  #empty { display: none; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    border: 2px dashed #bbb; box-sizing: border-box; text-align: center; padding: 16px; }
+  body.edit:not(.has-plot) #empty { display: flex; }
+  #empty button { font-size: 15px; padding: 8px 16px; }
+  #status { position: fixed; left: 8px; bottom: 6px; color: #a33; display: none; background: #fff; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<iframe id="plot" title="Interactive plot"
+  sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-modals allow-downloads"></iframe>
+<div id="bar"><span id="name"></span><button id="replace">Replace plot</button><button id="remove">Remove</button></div>
+<div id="empty">
+  <div>No plot in this frame yet.</div>
+  <button id="choose">Choose an HTML plot</button>
+  <div style="color:#777">The plot is saved inside this presentation.</div>
+</div>
+<div id="status"></div>
+<input id="file" type="file" accept=".html,.htm,text/html" hidden>
+<script>
+"use strict";
+// Plot storage: the plot's HTML is gzipped, base64-encoded and split into
+// chunks saved as this frame's document settings, so it travels inside the .pptx.
+const KEY = "livePlot";
+const CHUNK = 262144;
+const $ = id => document.getElementById(id);
+let settings = null;
+let blobUrl = null;
+
+function status(text) { $("status").textContent = text || ""; $("status").style.display = text ? "block" : "none"; }
+
+function toBase64(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+function fromBase64(text) {
+  const raw = atob(text), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+async function pipe(bytes, stream) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+}
+function saveSettings() {
+  return new Promise((resolve, reject) => settings.saveAsync(r =>
+    r.status === Office.AsyncResultStatus.Succeeded ? resolve() : reject(r.error)));
+}
+
+function show(html, meta) {
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  $("plot").src = blobUrl;
+  $("plot").style.display = "block";
+  $("name").textContent = `${meta.name} (${(meta.bytes / 1048576).toFixed(1)} MB)`;
+  document.body.classList.add("has-plot");
+}
+function clearView() {
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl = null;
+  $("plot").removeAttribute("src");
+  $("plot").style.display = "none";
+  document.body.classList.remove("has-plot");
+}
+
+async function load() {
+  const meta = settings.get(KEY + ".meta");
+  if (!meta) { clearView(); return null; }
+  let packed = "";
+  for (let i = 0; i < meta.chunks; i++) {
+    const part = settings.get(`${KEY}.${i}`);
+    if (typeof part !== "string") throw new Error(`Saved plot is incomplete: part ${i + 1} of ${meta.chunks} is missing.`);
+    packed += part;
+  }
+  const bytes = await pipe(fromBase64(packed), new DecompressionStream("gzip"));
+  if (await sha256(bytes) !== meta.sha256) throw new Error("Saved plot failed its integrity check.");
+  show(new TextDecoder().decode(bytes), meta);
+  return meta;
+}
+
+function removeStored() {
+  const meta = settings.get(KEY + ".meta");
+  if (meta) for (let i = 0; i < meta.chunks; i++) settings.remove(`${KEY}.${i}`);
+  settings.remove(KEY + ".meta");
+}
+
+async function saveHtml(text, name) {
+  const bytes = new TextEncoder().encode(text);
+  const packed = toBase64(await pipe(bytes, new CompressionStream("gzip")));
+  const meta = { version: 1, name, bytes: bytes.length, sha256: await sha256(bytes),
+    chunks: Math.ceil(packed.length / CHUNK), saved: new Date().toISOString() };
+  removeStored();
+  for (let i = 0; i < meta.chunks; i++) settings.set(`${KEY}.${i}`, packed.slice(i * CHUNK, (i + 1) * CHUNK));
+  settings.set(KEY + ".meta", meta);
+  await saveSettings();
+  show(text, meta);
+  return meta;
+}
+
+async function choose() {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (!file) return;
+  status("Saving plot into the presentation...");
+  try { await saveHtml(await file.text(), file.name); status(""); }
+  catch (e) { status("Could not save the plot: " + (e.message || e)); }
+}
+
+function setView(view) { document.body.classList.toggle("edit", view !== "read"); }
+
+Office.onReady(async () => {
+  settings = Office.context.document.settings;
+  $("choose").onclick = $("replace").onclick = () => $("file").click();
+  $("file").onchange = choose;
+  $("remove").onclick = async () => { removeStored(); await saveSettings(); clearView(); };
+  if (Office.context.document.getActiveViewAsync) {
+    Office.context.document.getActiveViewAsync(r => setView(r.value));
+    Office.context.document.addHandlerAsync(Office.EventType.ActiveViewChanged, e => setView(e.activeView));
+  } else setView("edit");
+  try { await load(); } catch (e) { status(e.message || String(e)); }
+  window.livePlot = { saveHtml, load, settings };
+  document.dispatchEvent(new Event("liveplot-ready"));
+});
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
