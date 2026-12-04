@@ -4,7 +4,7 @@ Put an interactive HTML plot (hover, search, zoom) inside a PowerPoint slide.
 
 - **The plot lives inside the .pptx.** Its HTML is compressed and saved in the slide's add-in frame, so moving or emailing the deck carries it along. Nothing is uploaded.
 - **The viewer is a small public page** at <https://jay2owe.github.io/powerpoint-live-plots/viewer/>. It holds no data and has no certificate to renew.
-- **Each computer needs a one-time install.** On a computer without it, the slide shows a still image of the plot instead.
+- **Each computer needs a one-time install.** On a computer without it, the slide shows a still picture of the plot instead (tested).
 
 ## Install (once per Windows computer)
 
@@ -28,6 +28,6 @@ python liveplots.py read "deck.pptx"     # list and verify the plots inside a de
 
 - The plot must be one self-contained HTML file. Anything it loads from the web needs internet access during the talk.
 - Windows desktop PowerPoint only for the installer. Mac and PowerPoint on the web need their own sideloading.
-- The viewer loads from the web, so plan on internet access while presenting. It also keeps an offline copy after first use, but opening with no connection at all has not been tested.
+- The viewer loads from the web every time, so presenting needs internet access. Offline, the frame is blank (tested); Office keeps no lasting cache of add-in pages.
 - Plots taller or wider than their frame are shrunk to fit, down to half size.
 - With Presenter View on a single screen, the presenter's preview of the slide is not interactive; use the plot on the audience screen (or turn Presenter View off).
