@@ -68,9 +68,25 @@ function saveSettings() {
     r.status === Office.AsyncResultStatus.Succeeded ? resolve() : reject(r.error)));
 }
 
+// Shrink a plot laid out for a bigger window so it fits the frame without scrollbars (never below half size).
+function fit() {
+  try {
+    const doc = $("plot").contentDocument, root = doc && doc.documentElement;
+    if (!root) return;
+    root.style.zoom = "";
+    const body = doc.body || root;
+    const height = Math.max(root.scrollHeight, body.scrollHeight), width = Math.max(root.scrollWidth, body.scrollWidth);
+    const scale = Math.min(1, $("plot").clientHeight / height, $("plot").clientWidth / width);
+    if (scale < 0.99) root.style.zoom = String(Math.max(0.5, scale - 0.005));
+  } catch (e) { /* plot from another origin: leave as is */ }
+}
+let fitTimer = 0;
+addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 150); });
+
 function show(html, meta) {
   if (blobUrl) URL.revokeObjectURL(blobUrl);
   blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  $("plot").onload = () => { fit(); setTimeout(fit, 600); };
   $("plot").src = blobUrl;
   $("plot").style.display = "block";
   $("name").textContent = `${meta.name} (${(meta.bytes / 1048576).toFixed(1)} MB)`;

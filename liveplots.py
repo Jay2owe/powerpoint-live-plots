@@ -160,10 +160,19 @@ def snapshot_png(html_path: Path, width_pt: float, height_pt: float) -> bytes:
 
 # ---------- embed ----------
 
-def embed(deck: Path, slide_no: int, html_path: Path, out: Path, box_pt: list[float] | None = None,
+def blank_png() -> bytes:
+    """A 1x1 white PNG used as the stand-in image for an empty frame."""
+    import struct, zlib
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes([0, 255, 255, 255]))) + chunk(b"IEND", b""))
+
+
+def embed(deck: Path, slide_no: int, html_path: Path | None, out: Path, box_pt: list[float] | None = None,
           snapshot: Path | None = None) -> Path:
-    html = html_path.read_bytes()
-    values = pack(html, html_path.name)
+    """Add a live plot frame; with html_path None the frame is empty and the plot is chosen in PowerPoint."""
+    values = pack(html_path.read_bytes(), html_path.name) if html_path else {}
     with ZipFile(deck) as z:
         names = set(z.namelist())
         slides = slide_parts(z)
@@ -175,7 +184,12 @@ def embed(deck: Path, slide_no: int, html_path: Path, out: Path, box_pt: list[fl
             left, top, width, height = (int(v * EMU_PER_PT) for v in box_pt)
         else:
             left, top, width, height = int(cx * .05), int(cy * .15), int(cx * .90), int(cy * .80)
-        image = snapshot.read_bytes() if snapshot else snapshot_png(html_path, width / EMU_PER_PT, height / EMU_PER_PT)
+        if snapshot:
+            image = snapshot.read_bytes()
+        elif html_path:
+            image = snapshot_png(html_path, width / EMU_PER_PT, height / EMU_PER_PT)
+        else:
+            image = blank_png()
 
         token = uuid.uuid4().hex[:12]
         ext_part = f"ppt/webextensions/liveplot-{token}.xml"
@@ -201,12 +215,13 @@ def embed(deck: Path, slide_no: int, html_path: Path, out: Path, box_pt: list[fl
         slide = etree.fromstring(z.read(slide_part))
         tree = slide.find(f".//{q(P, 'spTree')}")
         shape_id = 1 + max(int(e.get("id")) for e in slide.iter(q(P, "cNvPr")))
-        name = f"Live plot {html_path.stem}"[:120]
+        label = html_path.name if html_path else "empty"
+        name = f"Live plot {label}"[:120]
         alt = etree.SubElement(tree, q(MC, "AlternateContent"), nsmap={"mc": MC})
         choice = etree.SubElement(alt, q(MC, "Choice"), nsmap={"we": WE, "pca": PCA}, Requires="we pca")
         gf = etree.SubElement(choice, q(P, "graphicFrame"))
         nv = etree.SubElement(gf, q(P, "nvGraphicFramePr"))
-        etree.SubElement(nv, q(P, "cNvPr"), id=str(shape_id), name=name, descr=f"Interactive plot: {html_path.name}")
+        etree.SubElement(nv, q(P, "cNvPr"), id=str(shape_id), name=name, descr=f"Interactive plot: {label}")
         etree.SubElement(etree.SubElement(nv, q(P, "cNvGraphicFramePr")), q(A, "graphicFrameLocks"), noGrp="1")
         etree.SubElement(nv, q(P, "nvPr"))
         xfrm = etree.SubElement(gf, q(P, "xfrm"))
@@ -324,7 +339,7 @@ def main(argv=None) -> int:
     e = sub.add_parser("embed", help="add a live plot frame to a slide")
     e.add_argument("deck", type=Path)
     e.add_argument("--slide", type=int, required=True, help="1-based slide number")
-    e.add_argument("--html", type=Path, required=True)
+    e.add_argument("--html", type=Path, help="omit for an empty frame to fill in PowerPoint")
     e.add_argument("--out", type=Path, help="default: overwrite the deck after a .bak copy")
     e.add_argument("--box", type=float, nargs=4, metavar=("LEFT", "TOP", "WIDTH", "HEIGHT"), help="points")
     e.add_argument("--snapshot", type=Path, help="PNG to show where the add-in is missing")
